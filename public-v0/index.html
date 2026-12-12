@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MedLedger v0 (VULNERABLE)</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="bar">
+    <span class="brand">MedLedger</span>
+    <span class="synthetic" style="background:#fde8e7;color:#a3221b">v0 — DELIBERATELY VULNERABLE — training only</span>
+    <span id="who" class="who"></span>
+  </header>
+  <main id="app" style="padding:24px">
+    <section id="login-view" class="card narrow">
+      <h1>Sign in</h1>
+      <form id="login-form">
+        <label>Email <input name="email" type="email" required></label>
+        <label>Password <input name="password" type="password" required></label>
+        <button type="submit">Sign in</button>
+        <p class="error" id="login-error"></p>
+      </form>
+    </section>
+    <section id="main-view" class="card" hidden>
+      <h2>Patient visits</h2>
+      <label>Patient id <input id="pid" size="40"></label>
+      <button id="load" type="button">Load</button>
+      <div id="visits"></div>
+    </section>
+  </main>
+</body>
+</html>

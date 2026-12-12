@@ -80,6 +80,34 @@ Each export is logged per patient with its purpose and a SHA-256 digest of the e
 
 Thresholds live in `src/dlp/policy.ts`.
 
+## Security audit (phase 4)
+
+The repo includes a deliberately vulnerable training build of the portal (`src/vuln/`, the MedLedger
+equivalent of OWASP WebGoat/DVWA) and an exploit suite that attacks both builds. It makes the hardening
+testable: `npm run test:db` asserts that every flaw is exploitable on the vulnerable build and blocked on the
+hardened one. Full write-up with evidence and fixes: [docs/audit-report.md](docs/audit-report.md).
+
+The vulnerable build refuses to start without `ALLOW_VULNERABLE=1` and binds to `127.0.0.1` only. Use it with a
+local, synthetic database.
+
+| # | Finding | OWASP | Severity | Fixed |
+|---|---|---|---|---|
+| 1 | IDOR: read any patient by changing the URL id | A01 Broken Access Control | Critical | ✓ RLS + 404-not-403 |
+| 2 | Stored XSS in visit notes | A03 Injection | High | ✓ `textContent` + strict CSP |
+| 3 | No CSRF defence | A01 Broken Access Control | High | ✓ JSON-only + Origin check |
+| 4 | Weak session tokens | A07 Auth Failures | High | ✓ random, hashed, HttpOnly/SameSite |
+| 5 | Missing security headers | A05 Misconfiguration | Medium | ✓ CSP/HSTS/nosniff/framing |
+| 6 | Verbose errors leak internals | A05 Misconfiguration | Medium | ✓ validation + generic 500 |
+| 7 | No login lockout | A07 Auth Failures | Medium | ✓ 5/15 min lockout |
+
+IDOR and stored XSS were also confirmed by hand in a browser: on the vulnerable build an `<img onerror>` note
+runs script (tab title flips to `XSS-FIRED`); on the hardened build the identical stored note renders as inert text.
+
+```bash
+createdb medledger_pentest
+DATABASE_URL=postgres:///medledger_pentest npm run pentest   # before/after table
+```
+
 ## Run it
 
 Requires Node 23.6+ (runs TypeScript directly, no build step) and Postgres 14+.
@@ -87,7 +115,7 @@ Requires Node 23.6+ (runs TypeScript directly, no build step) and Postgres 14+.
 ```bash
 npm install
 npm test                                   # 28 ledger + scanner tests, no database needed
-npm run test:db                            # 58 portal + DLP tests against a throwaway medledger_test database
+npm run test:db                            # 70 portal + DLP + exploit tests against a throwaway medledger_test database
 
 createdb medledger_dev
 export DATABASE_URL=postgres:///medledger_dev
@@ -127,7 +155,12 @@ src/dlp/               data-loss rules (engine.ts), thresholds (policy.ts), iden
 public/                portal UI (plain HTML/CSS/JS, no framework)
 db/schema.sql          ledger tables, append-only triggers, least-privilege role
 db/portal.sql          portal tables, row-level security policies, narrow SECURITY DEFINER functions
-scripts/seed-portal.ts synthetic demo data
+src/vuln/               deliberately vulnerable training build (guarded; loopback only)
+public-v0/              vulnerable UI (renders notes with innerHTML, on purpose)
+tests/exploits/         exploit probes mapped to OWASP Top 10
+scripts/seed-portal.ts  synthetic demo data
+scripts/pentest.ts      runs the probes against both builds
+docs/audit-report.md    findings and remediation
 ```
 
 ## Design notes and known limits
@@ -156,8 +189,8 @@ scripts/seed-portal.ts synthetic demo data
       access with a required reason; every read logged to the ledger; 38 integration tests.
 - [x] **Phase 3: data-loss prevention.** Read-volume, export, break-glass and off-hours rules on top of the ledger;
       identifier redaction on export; login lockout; column-level phone protection; 21 integration tests.
-- [ ] **Phase 4: security audit.** Tag a deliberately vulnerable `v0-vulnerable` portal (broken access control,
-      weak sessions, CSRF, stored XSS); attack it with OWASP ZAP and Burp; publish a findings report; fix with strict
-      CSP (nonces), HSTS, SameSite cookies, CSRF tokens and input validation; re-scan and publish before/after.
+- [x] **Phase 4: security audit.** Deliberately vulnerable training build; exploit suite mapped to OWASP Top 10
+      (IDOR, stored XSS, CSRF, weak sessions, missing headers, verbose errors, no lockout); before/after proven by
+      `npm run test:db`; findings and fixes in docs/audit-report.md.
 - [ ] **Phase 5: productize.** Extract the ledger as an SDK + hosted verification API; external checkpoint
       anchoring; compliance export for auditors; landing page and 2–3 pilot users.
