@@ -17,6 +17,9 @@ CREATE TABLE IF NOT EXISTS ledger_entries (
 
 CREATE INDEX IF NOT EXISTS ledger_entries_subject_idx ON ledger_entries (subject, seq);
 CREATE INDEX IF NOT EXISTS ledger_entries_actor_idx   ON ledger_entries (actor, seq);
+-- For data-loss rules: "what did this actor / this subject do in the last N minutes?"
+CREATE INDEX IF NOT EXISTS ledger_entries_actor_kind_ts_idx   ON ledger_entries (actor, kind, ts);
+CREATE INDEX IF NOT EXISTS ledger_entries_subject_kind_ts_idx ON ledger_entries (subject, kind, ts);
 
 CREATE TABLE IF NOT EXISTS ledger_checkpoints (
   id         BIGSERIAL PRIMARY KEY,

@@ -37,7 +37,7 @@ set; the user's role and which patients they may see are looked up from tables, 
 |---|---|---|---|
 | Doctor | assigned + break-glass | read and write | none |
 | Nurse | assigned + break-glass | read only | none |
-| Billing | all (demographics) | none | read, submit, change status |
+| Billing | all (name, MRN, birth date; no phone) | none | read, submit, change status |
 | Patient | self | own, read only | own, read only |
 | Admin (IT) | none | none | none (manages assignments, reads the audit trail) |
 
@@ -52,14 +52,42 @@ set; the user's role and which patients they may see are looked up from tables, 
   sent to clients, and UI rendering with `textContent` only (no `innerHTML`).
 - **404, not 403**, for records you can't see, so IDs can't be probed.
 
+## Data-loss prevention (phase 3)
+
+The rules use the ledger as their event history. "How many patients has this nurse opened in the last
+10 minutes?" is a query over `record.read` entries, so detection runs on the same tamper-evident data an auditor
+checks. Every alert (`dlp.alert`) and block (`dlp.blocked`) is itself a ledger entry, and admins see them in the
+portal.
+
+| Rule | Default | Action |
+|---|---|---|
+| Read volume | distinct patients opened per 10 min: doctor/nurse alert >20, block >40; billing alert >50, block >100 | alert, then block (429) |
+| Bulk export | doctor max 5 patients per export, patient 1 (own record); others can't export | block (403) |
+| Export rate | doctor 10 per hour, patient 5 | block (429) |
+| Break-glass export | records opened by emergency access can be viewed, never exported | block (403) |
+| Break-glass volume | alert on the 3rd grant in 24h (high severity), block above 5 | alert, then block |
+| Login lockout | 5 failed sign-ins per account in 15 min locks it for the window | block (429) |
+| Off-hours access | reads 23:00–05:00 Asia/Kolkata | low-severity alert |
+| Identifiers in notes | Aadhaar, PAN, card number etc. typed into a clinical note | low-severity alert |
+
+**Outbound redaction.** Exports run free text through a scanner that finds Aadhaar (Verhoeff checksum), PAN,
+ABHA numbers, payment cards (Luhn checksum), Indian mobile numbers and email addresses, and replaces them with
+`[REDACTED:type]`. Checksums keep false positives low: an ordinary 12-digit number isn't flagged as Aadhaar.
+Each export is logged per patient with its purpose and a SHA-256 digest of the exact bundle that left.
+
+**Column-level protection.** The portal role can't select `patients.phone` at all; it's returned only through
+`patient_phone()`, which requires clinical access. The patient list is capped at 50 rows with server-side search.
+
+Thresholds live in `src/dlp/policy.ts`.
+
 ## Run it
 
 Requires Node 23.6+ (runs TypeScript directly, no build step) and Postgres 14+.
 
 ```bash
 npm install
-npm test                                   # 17 ledger tests, no database needed
-npm run test:db                            # 38 portal tests against a throwaway medledger_test database
+npm test                                   # 28 ledger + scanner tests, no database needed
+npm run test:db                            # 58 portal + DLP tests against a throwaway medledger_test database
 
 createdb medledger_dev
 export DATABASE_URL=postgres:///medledger_dev
@@ -95,6 +123,7 @@ src/pg-store.ts        Postgres store (advisory-locked appends)
 src/memory-store.ts    in-memory store for tests
 src/cli/verify.ts      verification CLI
 src/portal/            HTTP server, routes, auth, per-request database context
+src/dlp/               data-loss rules (engine.ts), thresholds (policy.ts), identifier scanner (scanner.ts)
 public/                portal UI (plain HTML/CSS/JS, no framework)
 db/schema.sql          ledger tables, append-only triggers, least-privilege role
 db/portal.sql          portal tables, row-level security policies, narrow SECURITY DEFINER functions
@@ -113,16 +142,20 @@ scripts/seed-portal.ts synthetic demo data
 - Payload numbers must be within JS safe-integer range (store money as integer paise/cents).
 - **Connect as a non-superuser in production.** Superusers bypass row-level security. The app already switches
   to `medledger_portal` per transaction, but the login itself should be a restricted role that is a member of it.
-- Billing sees full patient demographics (including phone). Column-level separation is a phase 3 candidate.
-- No login rate limiting or lockout yet (phase 3).
+- **Lockout can be abused** to lock a known user out (denial of service). Production would add per-IP limits and
+  CAPTCHA or step-up checks instead of a hard lock.
+- **Rule checks aren't atomic.** Many parallel requests from one user can overshoot a limit by a few before the
+  block applies. Fine for detection; a hard cap needs a per-user lock.
+- **Redaction is pattern-based.** It catches structured identifiers, not names or addresses written in free text.
+- Alerts are recorded and shown to admins but not yet sent anywhere (email, Slack, SIEM).
 
 ## Roadmap
 
 - [x] **Phase 1: ledger core.** Hash chain, signed checkpoints, Postgres append-only schema, verify CLI, tests.
 - [x] **Phase 2: patient portal + access control.** Roles enforced with Postgres row-level security; break-glass
       access with a required reason; every read logged to the ledger; 38 integration tests.
-- [ ] **Phase 3: data-loss prevention.** Per-user export rate limits, bulk-export blocking, ID-number detection in
-      outbound data, alerts on unusual access patterns.
+- [x] **Phase 3: data-loss prevention.** Read-volume, export, break-glass and off-hours rules on top of the ledger;
+      identifier redaction on export; login lockout; column-level phone protection; 21 integration tests.
 - [ ] **Phase 4: security audit.** Tag a deliberately vulnerable `v0-vulnerable` portal (broken access control,
       weak sessions, CSRF, stored XSS); attack it with OWASP ZAP and Burp; publish a findings report; fix with strict
       CSP (nonces), HSTS, SameSite cookies, CSRF tokens and input validation; re-scan and publish before/after.

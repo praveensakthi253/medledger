@@ -5,6 +5,7 @@ import pg from "pg";
 import { loadPrivateKey, loadPublicKey } from "../crypto.ts";
 import { Ledger } from "../ledger.ts";
 import { PgStore } from "../pg-store.ts";
+import { Dlp } from "../dlp/engine.ts";
 import { createPortalServer } from "./server.ts";
 
 const url = process.env.DATABASE_URL;
@@ -39,4 +40,5 @@ createPortalServer({
   cookieSecure: process.env.COOKIE_SECURE === "1",
   sessionTtlSeconds: 8 * 3600,
   trustedKeys: publicKey ? [publicKey] : [],
+  dlp: new Dlp(ledgerPool, ledger),
 }).listen(port, () => console.log(`MedLedger portal on http://localhost:${port}`));

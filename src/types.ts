@@ -12,7 +12,9 @@ export type EntryKind =
   | "access.assignment_added"
   | "access.assignment_removed"
   | "auth.login"
-  | "auth.login_failed";
+  | "auth.login_failed"
+  | "dlp.alert"
+  | "dlp.blocked";
 
 /** What a caller supplies when appending. */
 export interface EntryInput {

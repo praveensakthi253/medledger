@@ -9,7 +9,7 @@
 --   role      patients            visits                   claims
 --   doctor    assigned + BG       read/write assigned + BG  -
 --   nurse     assigned + BG       read assigned + BG        -
---   billing   all (demographics)  -                         read/write all
+--   billing   all (no phone)      -                         read/write all
 --   patient   self                read own                  read own
 --   admin     -                   -                         -        (manages assignments, reads audit)
 --   BG = break-glass: emergency access with a written reason, 1 hour, always audited.
@@ -181,7 +181,9 @@ CREATE POLICY break_glass_read ON break_glass_grants FOR SELECT
 -- ── Table privileges (least privilege for the portal role) ──────────────────
 REVOKE ALL ON patients, users, care_assignments, visits, claims, break_glass_grants, sessions
   FROM PUBLIC, medledger_portal;
-GRANT SELECT ON patients, visits, claims, care_assignments, break_glass_grants TO medledger_portal;
+GRANT SELECT ON visits, claims, care_assignments, break_glass_grants TO medledger_portal;
+-- Column-level: phone is readable only through patient_phone(), which checks clinical access.
+GRANT SELECT (id, mrn, full_name, date_of_birth) ON patients TO medledger_portal;
 GRANT SELECT (id, email, display_name, role, patient_id, disabled) ON users TO medledger_portal;  -- never password_hash
 GRANT INSERT ON visits, claims TO medledger_portal;
 GRANT UPDATE (status, updated_at) ON claims TO medledger_portal;
@@ -213,6 +215,12 @@ CREATE OR REPLACE FUNCTION session_delete(p_token_hash TEXT)
 RETURNS VOID
 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $$
   DELETE FROM sessions WHERE token_hash = p_token_hash
+$$;
+
+-- Phone number only for people with clinical access (self, assigned, break-glass), not billing.
+CREATE OR REPLACE FUNCTION patient_phone(p UUID) RETURNS TEXT
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT phone FROM patients WHERE id = p AND access_basis(p) IS NOT NULL
 $$;
 
 -- Staff display names (for "seen by Dr. X" on visits) without exposing the users table.

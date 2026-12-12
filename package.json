@@ -16,7 +16,7 @@
     "demo:seed": "node scripts/demo-seed.ts",
     "db:seed": "node scripts/seed-portal.ts",
     "portal": "node src/portal/main.ts",
-    "test:db": "createdb medledger_test 2>/dev/null; TEST_DATABASE_URL=${TEST_DATABASE_URL:-postgres:///medledger_test} node --test tests/portal.test.ts"
+    "test:db": "createdb medledger_test 2>/dev/null; TEST_DATABASE_URL=${TEST_DATABASE_URL:-postgres:///medledger_test} node --test --test-concurrency=1 tests/portal.test.ts tests/dlp.test.ts"
   },
   "dependencies": {
     "pg": "^8.13.0"

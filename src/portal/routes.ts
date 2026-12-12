@@ -1,7 +1,9 @@
 import type pg from "pg";
 import { canonicalize } from "../canonical.ts";
 import { verifyChain, type Ledger } from "../ledger.ts";
-import type { KeyObject } from "node:crypto";
+import { randomUUID, type KeyObject } from "node:crypto";
+import type { Dlp } from "../dlp/engine.ts";
+import { redact } from "../dlp/scanner.ts";
 import { dummyPasswordHash, newSessionToken, sha256Hex, verifyPassword } from "./auth.ts";
 import { asUser, pgErrorCode } from "./db.ts";
 import { HttpError, Router, obj, str, uuidParam, type Ctx, type SessionUser } from "./http.ts";
@@ -13,7 +15,10 @@ export interface PortalDeps {
   sessionTtlSeconds: number;
   /** Public keys trusted for checkpoint verification in the audit view. */
   trustedKeys: KeyObject[];
+  dlp: Dlp;
 }
+
+const PATIENT_LIST_LIMIT = 50;
 
 const CLAIM_TRANSITIONS: Record<string, string[]> = {
   submitted: ["approved", "denied"],
@@ -65,6 +70,9 @@ export function buildRouter(deps: PortalDeps): Router {
     const b = obj(ctx.body);
     const email = str(b, "email", { max: 254 }).toLowerCase();
     const password = typeof b.password === "string" && b.password.length <= 256 ? b.password : "";
+    // Log a digest of the email, not the email itself.
+    const loginSubject = `login:${sha256Hex(email).slice(0, 16)}`;
+    await deps.dlp.checkLogin(loginSubject);
 
     const row = await asUser(pool, null, async (c) => {
       const { rows } = await c.query<{ user_id: string; password_hash: string }>("SELECT * FROM auth_lookup($1)", [email]);
@@ -72,8 +80,7 @@ export function buildRouter(deps: PortalDeps): Router {
     });
     const ok = await verifyPassword(password, row?.password_hash ?? (await dummyPasswordHash()));
     if (!row || !ok) {
-      // Log a digest of the email, not the email itself.
-      await ledger.append({ kind: "auth.login_failed", actor: "anonymous", subject: `login:${sha256Hex(email).slice(0, 16)}`, payload: {} });
+      await ledger.append({ kind: "auth.login_failed", actor: "anonymous", subject: loginSubject, payload: {} });
       throw new HttpError(401, "invalid email or password");
     }
 
@@ -100,17 +107,22 @@ export function buildRouter(deps: PortalDeps): Router {
   // ── Patients ──────────────────────────────────────────────────────────────
   r.on("GET", "/api/patients", async (ctx) => {
     const u = requireUser(ctx);
+    const q = (ctx.query.get("q") ?? "").trim().slice(0, 100);
     return asUser(pool, u.id, async (c) => {
+      // Capped, so no single request can pull the whole patient list (billing sees every patient).
       const { rows } = await c.query(
         `SELECT id, mrn, full_name AS "fullName", to_char(date_of_birth, 'YYYY-MM-DD') AS "dateOfBirth",
                 access_basis(id) AS access
-         FROM patients ORDER BY full_name`,
+         FROM patients
+         WHERE $1 = '' OR mrn = upper($1) OR full_name ILIKE '%' || replace(replace(replace($1, '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '%'
+         ORDER BY full_name LIMIT ${PATIENT_LIST_LIMIT}`,
+        [q],
       );
       await ledger.append({
         kind: "record.read",
         actor: actor(u),
         subject: "patients:list",
-        payload: { resource: "patient_list", patientIds: rows.map((p) => p.id) },
+        payload: { resource: "patient_list", query: q ? sha256Hex(q).slice(0, 16) : null, patientIds: rows.map((p) => p.id) },
       });
       return rows;
     });
@@ -121,13 +133,14 @@ export function buildRouter(deps: PortalDeps): Router {
     const id = uuidParam(ctx.params.id);
     return asUser(pool, u.id, async (c) => {
       const { rows } = await c.query(
-        `SELECT id, mrn, full_name AS "fullName", to_char(date_of_birth, 'YYYY-MM-DD') AS "dateOfBirth", phone,
-                access_basis(id) AS access
+        `SELECT id, mrn, full_name AS "fullName", to_char(date_of_birth, 'YYYY-MM-DD') AS "dateOfBirth",
+                patient_phone(id) AS phone, access_basis(id) AS access
          FROM patients WHERE id = $1`,
         [id],
       );
       // 404, not 403: don't confirm that a patient you can't see exists.
       if (!rows[0]) throw new HttpError(404, "patient not found");
+      await deps.dlp.checkRead(u, id);
       await ledger.append({
         kind: "record.read",
         actor: actor(u),
@@ -144,6 +157,7 @@ export function buildRouter(deps: PortalDeps): Router {
     return asUser(pool, u.id, async (c) => {
       const access = (await c.query<{ a: string | null }>("SELECT access_basis($1) AS a", [id])).rows[0].a;
       if (!access) throw new HttpError(404, "patient not found");
+      await deps.dlp.checkRead(u, id);
       const { rows } = await c.query(
         `SELECT v.id, to_char(v.visit_date, 'YYYY-MM-DD') AS "visitDate", v.reason, v.notes,
                 v.diagnosis_codes AS "diagnosisCodes", staff_name(v.author_id) AS author
@@ -188,6 +202,8 @@ export function buildRouter(deps: PortalDeps): Router {
           subject: `patient:${id}`,
           payload: { visitId: rows[0].id, contentDigest: sha256Hex(canonicalize({ reason, notes, codes })), access },
         });
+        // Aadhaar, card numbers etc. don't belong in clinical notes: allow, but flag for review.
+        await deps.dlp.flagIdentifiersInNote(u, id, redact(`${reason}\n${notes}`).findings.map((f) => f.type));
         return { status: 201, body: rows[0] };
       }),
     );
@@ -264,6 +280,7 @@ export function buildRouter(deps: PortalDeps): Router {
     const b = obj(ctx.body);
     const mrn = str(b, "mrn", { max: 40 });
     const reason = str(b, "reason", { min: 20, max: 500 });
+    await deps.dlp.checkBreakGlass(u);
     return guarded(() =>
       asUser(pool, u.id, async (c) => {
         const { rows } = await c.query<{ patient_id: string; expires_at: Date }>("SELECT * FROM break_glass_open($1, $2)", [mrn, reason]);
@@ -275,6 +292,68 @@ export function buildRouter(deps: PortalDeps): Router {
           payload: { reason, expiresAt: expires_at.toISOString() },
         });
         return { status: 201, body: { patientId: patient_id, expiresAt: expires_at.toISOString() } };
+      }),
+    );
+  });
+
+  // ── Export ────────────────────────────────────────────────────────────────
+  r.on("POST", "/api/exports", async (ctx) => {
+    const u = requireUser(ctx);
+    const b = obj(ctx.body);
+    if (!Array.isArray(b.patientIds) || b.patientIds.length === 0 || b.patientIds.length > 1000) {
+      throw new HttpError(400, "patientIds must be a non-empty array");
+    }
+    const ids = [...new Set(b.patientIds.map((x) => uuidParam(typeof x === "string" ? x : undefined, "patientIds")))];
+    const purpose = str(b, "purpose", { min: 5, max: 200 });
+    await deps.dlp.checkExport(u, ids.length);
+
+    return guarded(() =>
+      asUser(pool, u.id, async (c) => {
+        const exportId = randomUUID();
+        let redactions = 0;
+        const patients = [];
+        for (const id of ids) {
+          const p = (await c.query(
+            `SELECT id, mrn, full_name AS "fullName", to_char(date_of_birth, 'YYYY-MM-DD') AS "dateOfBirth",
+                    patient_phone(id) AS phone, access_basis(id) AS access
+             FROM patients WHERE id = $1`,
+            [id],
+          )).rows[0];
+          if (!p?.access) throw new HttpError(404, "patient not found");
+          // Emergency access is for treating the patient now, not for taking records away.
+          if (p.access === "break_glass") await deps.dlp.rejectBreakGlassExport(u, id);
+          const visits = (await c.query(
+            `SELECT id, to_char(visit_date, 'YYYY-MM-DD') AS "visitDate", reason, notes, diagnosis_codes AS "diagnosisCodes"
+             FROM visits WHERE patient_id = $1 ORDER BY visit_date`,
+            [id],
+          )).rows.map((v) => {
+            const rr = redact(v.reason);
+            const rn = redact(v.notes);
+            redactions += rr.findings.length + rn.findings.length;
+            return { ...v, reason: rr.text, notes: rn.text };
+          });
+          const { access: _access, ...demographics } = p;
+          patients.push({ ...demographics, visits });
+        }
+        const bundle = {
+          exportId,
+          generatedAt: new Date().toISOString(),
+          exportedBy: u.displayName,
+          purpose,
+          redactions,
+          patients,
+        };
+        const bundleDigest = sha256Hex(canonicalize(bundle));
+        for (const p of patients) {
+          await ledger.append({
+            kind: "record.exported",
+            actor: actor(u),
+            subject: `patient:${p.id}`,
+            payload: { exportId, purpose, patientCount: patients.length, redactions, bundleDigest },
+          });
+        }
+        ctx.headers["Content-Disposition"] = `attachment; filename="medledger-export-${exportId}.json"`;
+        return bundle;
       }),
     );
   });
@@ -324,8 +403,22 @@ export function buildRouter(deps: PortalDeps): Router {
     );
   });
 
+  const staffNames = (u: SessionUser) =>
+    asUser(pool, u.id, async (c) => {
+      const { rows } = await c.query<{ id: string; display_name: string }>("SELECT id, display_name FROM users");
+      return new Map(rows.map((x) => [`user:${x.id}`, x.display_name]));
+    });
+
+  r.on("GET", "/api/admin/alerts", async (ctx) => {
+    const u = requireUser(ctx, "admin");
+    const names = await staffNames(u);
+    const events = await deps.dlp.recentEvents(100);
+    return events.map((e) => ({ ...e, actorName: names.get(e.actor) ?? e.actor }));
+  });
+
   r.on("GET", "/api/admin/audit", async (ctx) => {
-    requireUser(ctx, "admin");
+    const u = requireUser(ctx, "admin");
+    const names = await staffNames(u);
     const limit = Math.min(Math.max(Number(ctx.query.get("limit")) || 100, 1), 500);
     const subject = ctx.query.get("subject");
     const store = ledger.store;
@@ -334,7 +427,7 @@ export function buildRouter(deps: PortalDeps): Router {
     const filtered = subject ? all.filter((e) => e.subject === subject) : all;
     return {
       integrity: { ok: report.ok, entriesChecked: report.entriesChecked, anchoredThrough: report.anchoredThrough, issues: report.issues },
-      entries: filtered.slice(-limit).reverse(),
+      entries: filtered.slice(-limit).reverse().map((e) => ({ ...e, actorName: names.get(e.actor) ?? e.actor })),
     };
   });
 

@@ -6,6 +6,7 @@ import type { Server } from "node:http";
 import { readFileSync } from "node:fs";
 import { after, before, describe, it } from "node:test";
 import pg from "pg";
+import { Dlp } from "../src/dlp/engine.ts";
 import { Ledger, verifyChain } from "../src/ledger.ts";
 import { PgStore } from "../src/pg-store.ts";
 import { asUser } from "../src/portal/db.ts";
@@ -33,7 +34,9 @@ describe("portal", { skip: !url && "set TEST_DATABASE_URL to run portal tests" }
     await pool.query(readFileSync("db/portal.sql", "utf8"));
     seed = await seedPortal(pool);
     ledger = new Ledger(new PgStore(ledgerPool));
-    server = createPortalServer({ pool, ledger, cookieSecure: false, sessionTtlSeconds: 3600, trustedKeys: [] });
+    server = createPortalServer({
+      pool, ledger, cookieSecure: false, sessionTtlSeconds: 3600, trustedKeys: [], dlp: new Dlp(ledgerPool, ledger),
+    });
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   });

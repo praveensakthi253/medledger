@@ -63,9 +63,20 @@ async function showMain() {
   if (me.role === "billing" || me.role === "patient") await renderClaims();
 }
 
-async function renderPatientList() {
-  const patients = await api("GET", "/api/patients");
-  const card = el("div", { className: "card" }, el("h2", {}, me.role === "patient" ? "My record" : "Patients"));
+async function renderPatientList(query = "") {
+  const patients = await api("GET", "/api/patients" + (query ? `?q=${encodeURIComponent(query)}` : ""));
+  const card = el("div", { className: "card", id: "patient-list" }, el("h2", {}, me.role === "patient" ? "My record" : "Patients"));
+  if (me.role !== "patient") {
+    const search = el("form", { className: "search" },
+      el("input", { name: "q", type: "search", placeholder: "Search name or MRN", value: query, "aria-label": "Search patients" }));
+    search.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const old = $("patient-list");
+      await renderPatientList(String(new FormData(search).get("q") || "").trim());
+      old.remove();
+    });
+    card.append(search);
+  }
   if (!patients.length) card.append(el("p", { className: "empty" }, "No patients visible to you."));
   const list = el("ul", { className: "list" });
   for (const p of patients) {
@@ -78,7 +89,8 @@ async function renderPatientList() {
     );
   }
   card.append(list);
-  $("side").append(card);
+  if (patients.length === 50) card.append(el("p", { className: "hint" }, "Showing the first 50. Search to narrow the list."));
+  $("side").prepend(card);
 }
 
 async function openPatient(id) {
@@ -108,6 +120,7 @@ async function openPatient(id) {
         el("p", {}, v.notes),
         el("p", { className: "sub" }, `${v.diagnosisCodes.join(", ") || "no codes"} · ${v.author ?? "unknown author"}`)));
     }
+    if (me.role === "doctor" || me.role === "patient") card.append(exportForm(id, access));
     if (me.role === "doctor") card.append(newVisitForm(id));
   } catch (err) {
     detail.replaceChildren(el("div", { className: "card" }, el("p", { className: "error" }, err.message)));
@@ -132,6 +145,37 @@ function newVisitForm(patientId) {
         reason: f.get("reason"), notes: f.get("notes"), diagnosisCodes: codes,
       });
       await openPatient(patientId);
+    } catch (err) {
+      error.textContent = err.message;
+    }
+  });
+  return form;
+}
+
+function exportForm(patientId, access) {
+  const error = el("p", { className: "error", role: "alert" });
+  const form = el("form", {},
+    el("h3", {}, "Export record"),
+    access === "break_glass"
+      ? el("p", { className: "hint" }, "Records opened with emergency access can't be exported.")
+      : [
+          el("p", { className: "hint" }, "ID numbers in notes (Aadhaar, PAN, card, phone) are redacted. Exports are logged."),
+          el("label", {}, "Purpose", el("input", { name: "purpose", required: true, minlength: 5, maxlength: 200, placeholder: "Referral to cardiology" })),
+          el("button", { type: "submit", className: "secondary" }, "Download JSON"),
+        ],
+    error);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const bundle = await api("POST", "/api/exports", { patientIds: [patientId], purpose: new FormData(form).get("purpose") });
+      const url = URL.createObjectURL(new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" }));
+      const a = el("a", { href: url, download: `medledger-export-${bundle.exportId}.json` });
+      document.body.append(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      error.textContent = "";
+      form.reset();
     } catch (err) {
       error.textContent = err.message;
     }
@@ -193,7 +237,9 @@ async function renderClaims() {
 }
 
 async function renderAdmin() {
-  const [audit, users] = await Promise.all([api("GET", "/api/admin/audit?limit=100"), api("GET", "/api/admin/users")]);
+  const [audit, users, alerts] = await Promise.all([
+    api("GET", "/api/admin/audit?limit=100"), api("GET", "/api/admin/users"), api("GET", "/api/admin/alerts"),
+  ]);
   const i = audit.integrity;
   $("side").append(el("div", { className: "card" },
     el("h2", {}, "Ledger integrity"),
@@ -206,13 +252,31 @@ async function renderAdmin() {
       el("li", {}, el("span", {}, u.displayName,
         el("span", { className: "sub" }, `${u.role} · ${u.email} · ${u.assignedPatientIds.length} assigned`)))))));
 
+  const alertRows = el("tbody");
+  for (const a of alerts) {
+    const { rule, severity, ...details } = a.payload;
+    alertRows.append(el("tr", {},
+      el("td", {}, a.ts.replace("T", " ").slice(0, 19)),
+      el("td", {}, el("span", { className: `badge ${a.kind === "dlp.blocked" ? "blocked" : severity}` }, a.kind === "dlp.blocked" ? "BLOCKED" : severity)),
+      el("td", {}, rule),
+      el("td", {}, a.actorName),
+      el("td", {}, el("code", {}, JSON.stringify(details)))));
+  }
+  $("detail").append(el("div", { className: "card" },
+    el("h2", {}, "Data-loss alerts"),
+    alerts.length
+      ? el("table", {},
+          el("thead", {}, el("tr", {}, ["Time (UTC)", "Level", "Rule", "Who", "Details"].map((h) => el("th", {}, h)))),
+          alertRows)
+      : el("p", { className: "empty" }, "No alerts.")));
+
   const body = el("tbody");
   for (const e of audit.entries) {
     body.append(el("tr", {},
       el("td", { className: "num" }, e.seq),
       el("td", {}, e.ts.replace("T", " ").slice(0, 19)),
       el("td", {}, e.kind === "access.break_glass" ? el("span", { className: "badge break_glass" }, e.kind) : e.kind),
-      el("td", {}, el("code", {}, e.actor)),
+      el("td", {}, e.actorName.startsWith("user:") || e.actorName === "anonymous" ? el("code", {}, e.actorName) : e.actorName),
       el("td", {}, el("code", {}, e.subject)),
       el("td", {}, el("code", {}, JSON.stringify(e.payload)))));
   }
