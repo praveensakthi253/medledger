@@ -73,7 +73,7 @@ jobs:
       # Generate a CycloneDX software bill of materials and keep it as an artifact.
       - name: SBOM
         run: npm sbom --sbom-format cyclonedx > sbom.cyclonedx.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: sbom
           path: sbom.cyclonedx.json
