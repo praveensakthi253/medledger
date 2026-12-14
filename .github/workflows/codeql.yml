@@ -12,6 +12,11 @@ jobs:
   analyze:
     name: Analyze (javascript-typescript)
     runs-on: ubuntu-latest
+    # CodeQL uploads results to GitHub code scanning, which on a PRIVATE repo
+    # requires GitHub Advanced Security. It is free on public repos, so this job
+    # runs only when the repo is public and otherwise skips (no false red X).
+    # When you make the repo public, CodeQL turns on automatically.
+    if: github.event.repository.visibility == 'public'
     permissions:
       actions: read
       contents: read
