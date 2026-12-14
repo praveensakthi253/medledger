@@ -1,5 +1,7 @@
 # MedLedger
 
+[![CI](https://github.com/praveensakthi253/medledger/actions/workflows/ci.yml/badge.svg)](https://github.com/praveensakthi253/medledger/actions/workflows/ci.yml)
+
 A patient portal where access is enforced by the database and every read is recorded in a
 tamper-evident audit ledger. Any edit, deletion, reordering or rewrite of the audit history is
 detected and pinpointed to the exact entry.

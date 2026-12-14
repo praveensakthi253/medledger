@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: medledger_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Type check
+        run: npm run typecheck
+
+      # No TEST_DATABASE_URL here, so the database-backed suites skip and only the
+      # pure-logic tests (ledger + scanner) run — matching local `npm test`.
+      - name: Unit tests
+        run: npm test
+
+      # The DB/SDK suites run serially (each resets the public schema), so
+      # TEST_DATABASE_URL is set only on these steps, never job-wide.
+      - name: Portal, DLP and exploit tests
+        run: npm run test:db
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/medledger_test
+
+      - name: Audit Kit, service and verifier tests
+        run: npm run test:sdk
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/medledger_test
