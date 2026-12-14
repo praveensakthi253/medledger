@@ -141,6 +141,19 @@ psql medledger_dev -c "ALTER TABLE ledger_entries DISABLE TRIGGER USER;
 npm run verify   # TAMPERING DETECTED: seq 7 hash_mismatch
 ```
 
+## Audit Kit (phase 5 — the product)
+
+The ledger is extracted into a standalone, multi-tenant **Audit Kit** in [sdk/](sdk/): a TypeScript SDK and a
+hosted HTTP API (append events, sign checkpoints, verify) with API-key auth, per-tenant isolation (each tenant
+is its own signed chain), rate limiting, and usage counting for volume-based billing. There's a landing page in
+[sdk/site/index.html](sdk/site/index.html) and full docs in [sdk/README.md](sdk/README.md).
+
+```bash
+DATABASE_URL=postgres:///medledger_dev npm run api:schema
+ADMIN_KEY=secret DATABASE_URL=postgres:///medledger_dev npm run api   # :4000
+npm run test:sdk                                                      # Audit Kit + service tests
+```
+
 ## Layout
 
 ```
@@ -161,6 +174,7 @@ tests/exploits/         exploit probes mapped to OWASP Top 10
 scripts/seed-portal.ts  synthetic demo data
 scripts/pentest.ts      runs the probes against both builds
 docs/audit-report.md    findings and remediation
+sdk/                    the productised Audit Kit (SDK + hosted API + landing page)
 ```
 
 ## Design notes and known limits
@@ -192,5 +206,6 @@ docs/audit-report.md    findings and remediation
 - [x] **Phase 4: security audit.** Deliberately vulnerable training build; exploit suite mapped to OWASP Top 10
       (IDOR, stored XSS, CSRF, weak sessions, missing headers, verbose errors, no lockout); before/after proven by
       `npm run test:db`; findings and fixes in docs/audit-report.md.
-- [ ] **Phase 5: productize.** Extract the ledger as an SDK + hosted verification API; external checkpoint
-      anchoring; compliance export for auditors; landing page and 2–3 pilot users.
+- [x] **Phase 5: productize.** Ledger extracted as a multi-tenant SDK + hosted verify/ingest API (sdk/) with
+      API-key auth, per-tenant signed chains, rate limiting and usage billing; landing page in sdk/site.
+      Remaining go-to-market: external checkpoint anchoring, an auditor portal, and 2–3 pilot users.

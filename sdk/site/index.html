@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MedLedger Audit Kit — tamper-evident audit trails for health-tech</title>
+<style>
+  :root {
+    --ink: #0f1b2d; --muted: #5a6577; --line: #e3e7ee; --bg: #f7f9fc;
+    --accent: #0f6e6e; --accent-ink: #0b5252; --mint: #e7f3f1; --warn: #8a4b00;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.6 -apple-system, system-ui, "Segoe UI", sans-serif; color: var(--ink); background: #fff; }
+  a { color: var(--accent); }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 0 24px; }
+  header { border-bottom: 1px solid var(--line); }
+  nav { display: flex; align-items: center; gap: 20px; padding: 18px 0; }
+  .logo { font-weight: 800; color: var(--accent); font-size: 18px; letter-spacing: -.01em; }
+  nav .spacer { margin-left: auto; }
+  nav a { text-decoration: none; color: var(--muted); font-size: 15px; }
+  .btn { display: inline-block; background: var(--accent); color: #fff; padding: 10px 18px; border-radius: 8px; text-decoration: none; font-weight: 600; }
+  .btn.ghost { background: #fff; color: var(--accent); border: 1px solid var(--accent); }
+
+  .hero { padding: 72px 0 56px; }
+  .tag { display: inline-block; background: var(--mint); color: var(--accent-ink); font-size: 13px; font-weight: 600; padding: 4px 12px; border-radius: 20px; }
+  h1 { font-size: 44px; line-height: 1.1; letter-spacing: -.02em; margin: 18px 0 16px; max-width: 16ch; }
+  .lede { font-size: 20px; color: var(--muted); max-width: 60ch; margin: 0 0 28px; }
+  .cta-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+  .cta-row .note { color: var(--muted); font-size: 14px; }
+
+  section { padding: 48px 0; border-top: 1px solid var(--line); }
+  h2 { font-size: 28px; letter-spacing: -.01em; margin: 0 0 8px; }
+  .sub { color: var(--muted); margin: 0 0 28px; max-width: 60ch; }
+
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } h1 { font-size: 34px; } }
+  .card { border: 1px solid var(--line); border-radius: 12px; padding: 22px; background: var(--bg); }
+  .card h3 { margin: 0 0 6px; font-size: 17px; }
+  .card p { margin: 0; color: var(--muted); font-size: 15px; }
+
+  pre { background: #0f1b2d; color: #e6edf3; padding: 20px; border-radius: 12px; overflow: auto; font: 13.5px/1.6 ui-monospace, "SF Mono", Menlo, monospace; }
+  pre .c { color: #8aa0b6; } pre .k { color: #7ee3c7; } pre .s { color: #e0b089; }
+
+  .steps { display: grid; grid-template-columns: repeat(3,1fr); gap: 20px; counter-reset: s; }
+  @media (max-width: 760px) { .steps { grid-template-columns: 1fr; } }
+  .step { padding: 20px; border: 1px solid var(--line); border-radius: 12px; }
+  .step::before { counter-increment: s; content: counter(s); display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 700; margin-bottom: 10px; }
+
+  .price { display: grid; grid-template-columns: repeat(3,1fr); gap: 20px; }
+  @media (max-width: 760px) { .price { grid-template-columns: 1fr; } }
+  .plan { border: 1px solid var(--line); border-radius: 12px; padding: 24px; }
+  .plan.featured { border-color: var(--accent); box-shadow: 0 6px 24px rgba(15,110,110,.1); }
+  .plan h3 { margin: 0; font-size: 18px; }
+  .plan .amt { font-size: 30px; font-weight: 800; margin: 10px 0 2px; }
+  .plan .amt small { font-size: 14px; font-weight: 500; color: var(--muted); }
+  .plan ul { margin: 14px 0 0; padding-left: 18px; color: var(--muted); font-size: 15px; }
+
+  .compliance { display: flex; flex-wrap: wrap; gap: 10px; }
+  .pill { border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; font-size: 14px; color: var(--muted); background: var(--bg); }
+
+  footer { border-top: 1px solid var(--line); padding: 32px 0; color: var(--muted); font-size: 14px; }
+  .disclaimer { background: #fff8ef; border: 1px solid #f0dcc0; color: var(--warn); border-radius: 10px; padding: 14px 16px; font-size: 14px; margin-top: 24px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <nav>
+      <span class="logo">MedLedger</span>
+      <span class="spacer"></span>
+      <a href="#how">How it works</a>
+      <a href="#features">Features</a>
+      <a href="#pricing">Pricing</a>
+      <a class="btn ghost" href="#start">Get a key</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="hero">
+    <span class="tag">Tamper-evident audit trails, as an API</span>
+    <h1>Prove your audit log was never altered.</h1>
+    <p class="lede">MedLedger Audit Kit records every access and change to patient data in a cryptographic hash chain with signed checkpoints. If a single row is edited, deleted, or back-dated — even by a database admin — verification fails and points to the exact event. Built for HIPAA, SOC 2, India's DPDP Act and ABDM audits.</p>
+    <div class="cta-row">
+      <a class="btn" href="#start">Start free</a>
+      <a class="btn ghost" href="#how">See how it works</a>
+      <span class="note">Self-host the SDK, or send events to the hosted API.</span>
+    </div>
+  </div>
+</div>
+
+<section id="problem">
+  <div class="wrap">
+    <h2>Most audit logs are just another database table</h2>
+    <p class="sub">Which means anyone with write access can quietly change history, and you can't prove to an auditor that they didn't. AWS retired QLDB in 2025, leaving teams to roll their own — usually badly.</p>
+    <div class="grid">
+      <div class="card"><h3>Detects any edit</h3><p>Each event hashes the one before it. Change, delete, or reorder one and every later hash breaks.</p></div>
+      <div class="card"><h3>Survives an insider</h3><p>Signed checkpoints are kept off the database, so even a full rewrite by an admin is caught.</p></div>
+      <div class="card"><h3>Proves it on demand</h3><p>One call returns a pass/fail integrity report that names the exact tampered event.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="how">
+  <div class="wrap">
+    <h2>Three calls</h2>
+    <p class="sub">Point your app at the API (or import the SDK). Each tenant gets its own cryptographically isolated chain.</p>
+    <div class="steps">
+      <div class="step"><h3>Append</h3><p>Send every read, write and export as an event. It's hash-linked to the last one.</p></div>
+      <div class="step"><h3>Checkpoint</h3><p>We sign the chain head on a schedule and anchor it beyond your database's reach.</p></div>
+      <div class="step"><h3>Verify</h3><p>Ask any time — before an audit, after an incident — and get a signed integrity report.</p></div>
+    </div>
+    <div style="margin-top:24px">
+<pre><span class="c"># append an event — one authenticated POST</span>
+curl -X POST https://api.medledger.dev/v1/events \
+  -H <span class="s">"Authorization: Bearer $MEDLEDGER_KEY"</span> \
+  -H <span class="s">"Content-Type: application/json"</span> \
+  -d <span class="s">'{"kind":"record.read","actor":"user:42","subject":"patient:1042"}'</span>
+
+<span class="c"># prove the whole trail is intact</span>
+curl https://api.medledger.dev/v1/verify -H <span class="s">"Authorization: Bearer $MEDLEDGER_KEY"</span>
+<span class="c">→ { "ok": true, "eventsChecked": 48213, "anchoredThrough": 48200 }</span></pre>
+    </div>
+  </div>
+</section>
+
+<section id="features">
+  <div class="wrap">
+    <h2>What you get</h2>
+    <div class="grid">
+      <div class="card"><h3>SDK or hosted API</h3><p>TypeScript SDK on your own Postgres, or our hosted endpoint. Same guarantees either way.</p></div>
+      <div class="card"><h3>Per-tenant isolation</h3><p>Every customer is a separate signed chain; the stream name is part of the hash.</p></div>
+      <div class="card"><h3>Append-only at the database</h3><p>Triggers reject updates and deletes; the service runs on a least-privilege role.</p></div>
+      <div class="card"><h3>Signed checkpoints</h3><p>Ed25519 signatures with key rotation, so a rewritten history can't be re-signed.</p></div>
+      <div class="card"><h3>Command-line verifier</h3><p>Auditors can verify independently from exported events and your public key.</p></div>
+      <div class="card"><h3>Billing by volume</h3><p>Usage endpoint counts events per tenant. Pay for what you log, nothing else.</p></div>
+    </div>
+    <div style="margin-top:24px" class="compliance">
+      <span class="pill">HIPAA audit controls</span>
+      <span class="pill">SOC 2 CC7</span>
+      <span class="pill">DPDP Act</span>
+      <span class="pill">ABDM</span>
+      <span class="pill">GDPR Art. 30</span>
+    </div>
+  </div>
+</section>
+
+<section id="pricing">
+  <div class="wrap">
+    <h2>Priced by events, not seats</h2>
+    <p class="sub">Start free. Self-hosting the SDK is, and always will be, free and open.</p>
+    <div class="price">
+      <div class="plan">
+        <h3>Developer</h3>
+        <div class="amt">₹0</div>
+        <ul><li>Self-host the SDK</li><li>Up to 100k events/mo on the hosted API</li><li>Community support</li></ul>
+      </div>
+      <div class="plan featured">
+        <h3>Clinic</h3>
+        <div class="amt">₹7,500<small>/mo</small></div>
+        <ul><li>Up to 5M events/mo</li><li>Daily signed checkpoints</li><li>Auditor verification portal</li><li>Email support</li></ul>
+      </div>
+      <div class="plan">
+        <h3>Platform</h3>
+        <div class="amt">Custom</div>
+        <ul><li>Unlimited events, many tenants</li><li>External checkpoint anchoring</li><li>BAA & DPA, SSO</li><li>SLA</li></ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="start">
+  <div class="wrap">
+    <h2>Get started</h2>
+    <p class="sub">Run it locally in two minutes, or request a hosted key for a pilot.</p>
+<pre><span class="k">npm</span> install medledger-audit-kit
+<span class="c">// then</span>
+<span class="k">import</span> { AuditKit } <span class="k">from</span> <span class="s">"medledger-audit-kit"</span>;
+<span class="k">const</span> kit = <span class="k">new</span> AuditKit(pgPool, { signingKey, signingPublicKey });
+<span class="k">await</span> kit.append(<span class="s">"tenant-42"</span>, { kind: <span class="s">"record.read"</span>, actor: <span class="s">"user:7"</span>, subject: <span class="s">"patient:9"</span> });
+<span class="k">await</span> kit.verify(<span class="s">"tenant-42"</span>); <span class="c">// { ok: true, ... }</span></pre>
+    <div class="disclaimer"><strong>Prototype / portfolio project.</strong> MedLedger is a demonstration system built with synthetic data. It is not a certified medical or compliance product, and no real patient data should be sent to it. api.medledger.dev is illustrative and not a live endpoint.</div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">MedLedger Audit Kit · tamper-evident audit trails for health-tech · built as a security engineering portfolio project.</div>
+</footer>
+</body>
+</html>
