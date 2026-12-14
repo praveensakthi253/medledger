@@ -3,6 +3,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import type pg from "pg";
 import { AuditKit, type AuditKitOptions } from "./kit.ts";
 import { sha256Hex } from "./hash.ts";
+import { exportStream } from "./export.ts";
 
 export interface ServiceOptions extends AuditKitOptions {
   pool: pg.Pool;
@@ -92,6 +93,7 @@ function str(b: Record<string, unknown>, key: string, max: number, min = 1): str
 export function createAuditService(opts: ServiceOptions): Server {
   const { pool } = opts;
   const kit = new AuditKit(pool, opts);
+  const publicKeyPem = opts.signingPublicKey ? (opts.signingPublicKey.export({ type: "spki", format: "pem" }) as string) : null;
   const perMinute = opts.rateLimitPerMinute ?? 600;
   const buckets = new Map<string, { count: number; resetAt: number }>();
 
@@ -181,6 +183,15 @@ export function createAuditService(opts: ServiceOptions): Server {
       if (path === "/v1/verify" && method === "GET") {
         const { tenant } = await authTenant(req);
         return send(res, 200, await kit.verify(tenant.id));
+      }
+
+      // Downloadable evidence bundle for independent (trustless) verification.
+      if (path === "/v1/export" && method === "GET") {
+        const { tenant } = await authTenant(req);
+        if (!publicKeyPem) throw new HttpError(503, "this server has no checkpoint public key configured");
+        const bundle = await exportStream(kit.store, tenant.id, publicKeyPem);
+        res.setHeader("Content-Disposition", `attachment; filename="medledger-evidence-${tenant.id}.json"`);
+        return send(res, 200, bundle);
       }
 
       if (path === "/v1/usage" && method === "GET") {

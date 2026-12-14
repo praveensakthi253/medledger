@@ -60,6 +60,7 @@ ADMIN_KEY=choose-a-secret DATABASE_URL=postgres:///medledger npm run api   # :40
 | `GET /v1/verify` | API key | Integrity report |
 | `GET /v1/events` | API key | List events |
 | `GET /v1/usage` | API key | Event count (billing) |
+| `GET /v1/export` | API key | Download an evidence bundle for independent verification |
 | `GET /healthz` | — | Liveness |
 
 ```bash
@@ -75,6 +76,27 @@ curl localhost:4000/v1/verify -H "Authorization: Bearer $KEY"
 
 Auth is a bearer API key (`mlk_…`); only its SHA-256 is stored. Each key is rate-limited per minute.
 Tenants are isolated — a key only ever sees its own stream.
+
+## Independent (trustless) verification
+
+An auditor can confirm a stream was never altered **without trusting or contacting the server**. Export an
+evidence bundle (events + signed checkpoints + the public key), hand it over with the public key obtained
+through a separate channel, and verify it offline:
+
+- **Browser:** open [site/verify.html](site/verify.html), load the bundle, paste the key, Verify. It
+  re-computes the hash chain and checks the Ed25519 checkpoints with Web Crypto — no backend, no network.
+- **CLI:** `node sdk/src/cli/audit-verify.ts bundle.json --pub operator.pub.pem` (exit 0 intact, 2 tampered,
+  3 key not independently confirmed).
+
+```bash
+# operator exports a bundle
+DATABASE_URL=postgres:///medledger node sdk/src/cli/export.ts tenant-42 > bundle.json
+# auditor verifies it with the independently-obtained key
+node sdk/src/cli/audit-verify.ts bundle.json --pub operator.pub.pem
+```
+
+The public key is included in the bundle for convenience, but a pass only proves the chain is signed by
+**that** key — so the auditor must confirm its fingerprint out of band. Both tools make this explicit.
 
 ## Tests
 

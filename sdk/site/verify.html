@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MedLedger — independent audit verifier</title>
+<style>
+  :root { --ink:#0f1b2d; --muted:#5a6577; --line:#e3e7ee; --bg:#f7f9fc; --accent:#0f6e6e;
+          --good:#1d6b35; --good-bg:#e6f4ea; --bad:#a3221b; --bad-bg:#fdecea; --warn:#8a4b00; --warn-bg:#fff4e5; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:16px/1.6 -apple-system, system-ui, "Segoe UI", sans-serif; color:var(--ink); background:#fff; }
+  .wrap { max-width:860px; margin:0 auto; padding:0 24px; }
+  header { border-bottom:1px solid var(--line); }
+  nav { display:flex; align-items:center; gap:16px; padding:18px 0; }
+  .logo { font-weight:800; color:var(--accent); } nav .sp { margin-left:auto; }
+  nav a { color:var(--muted); text-decoration:none; font-size:15px; }
+  h1 { font-size:30px; letter-spacing:-.02em; margin:32px 0 8px; }
+  .lede { color:var(--muted); max-width:62ch; margin:0 0 8px; }
+  .offline { display:inline-block; background:var(--good-bg); color:var(--good); font-size:13px; font-weight:600; padding:3px 10px; border-radius:16px; }
+  .card { border:1px solid var(--line); border-radius:12px; padding:22px; margin:20px 0; background:var(--bg); }
+  label { display:block; font-weight:600; font-size:14px; margin-bottom:6px; }
+  input[type=file] { font:inherit; }
+  textarea { width:100%; min-height:120px; font:13px/1.5 ui-monospace, Menlo, monospace; padding:10px; border:1px solid var(--line); border-radius:8px; resize:vertical; }
+  .muted { color:var(--muted); font-size:14px; }
+  button { font:inherit; font-weight:600; background:var(--accent); color:#fff; border:0; padding:11px 20px; border-radius:8px; cursor:pointer; margin-top:14px; }
+  button:disabled { opacity:.5; cursor:default; }
+  .banner { border-radius:8px; padding:12px 16px; font-weight:600; margin:14px 0; }
+  .banner.ok { background:var(--good-bg); color:var(--good); }
+  .banner.bad { background:var(--bad-bg); color:var(--bad); }
+  .banner.warn { background:var(--warn-bg); color:var(--warn); font-weight:500; }
+  dl.facts { display:grid; grid-template-columns:auto 1fr; gap:4px 16px; margin:12px 0; font-size:14px; }
+  dl.facts dt { color:var(--muted); } dl.facts dd { margin:0; font-variant-numeric:tabular-nums; }
+  table { width:100%; border-collapse:collapse; font-size:13px; margin:8px 0 4px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-size:12px; }
+  td.mono, .mono { font-family:ui-monospace, Menlo, monospace; }
+  tr.bad-row td { background:var(--bad-bg); }
+  h3 { font-size:15px; margin:18px 0 4px; }
+  footer { border-top:1px solid var(--line); color:var(--muted); font-size:13px; padding:28px 0; margin-top:24px; }
+  .steps { font-size:14px; color:var(--muted); padding-left:20px; }
+</style>
+</head>
+<body>
+<header><div class="wrap"><nav>
+  <span class="logo">MedLedger</span>
+  <a href="/">Home</a>
+  <span class="sp"></span>
+  <span class="offline">Runs offline · no data leaves your browser</span>
+</nav></div></header>
+
+<main class="wrap">
+  <h1>Independent audit verifier</h1>
+  <p class="lede">Confirm a MedLedger audit trail was never altered — without trusting or contacting the
+  server. Everything below runs in your browser. The operator gives you an evidence bundle and, separately,
+  their public key; this page re-computes the hash chain and checks the signed checkpoints.</p>
+
+  <ol class="steps">
+    <li>Load the evidence bundle (JSON) the operator exported.</li>
+    <li>Paste the public key you obtained from the operator <strong>through a separate, trusted channel</strong> — not just the one inside the bundle.</li>
+    <li>Verify. A pass means every event is intact and the chain is signed by that key.</li>
+  </ol>
+
+  <div class="card">
+    <label for="file">1 · Evidence bundle</label>
+    <input id="file" type="file" accept="application/json,.json">
+    <p id="file-note" class="muted">No bundle loaded.</p>
+
+    <label for="pub" style="margin-top:18px">2 · Operator's public key (PEM)</label>
+    <textarea id="pub" placeholder="-----BEGIN PUBLIC KEY-----&#10;…&#10;-----END PUBLIC KEY-----"></textarea>
+    <p class="muted">The bundle's own key is filled in for convenience. The result always shows the key's fingerprint — confirm it against the operator's independently-published key.</p>
+
+    <button id="verify" disabled>Verify</button>
+  </div>
+
+  <div id="result"></div>
+</main>
+
+<footer><div class="wrap">Portfolio project · synthetic data only · verification logic matches the open-source Audit Kit.</div></footer>
+<script src="/verify.js" defer></script>
+</body>
+</html>

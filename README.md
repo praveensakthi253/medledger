@@ -151,7 +151,7 @@ is its own signed chain), rate limiting, and usage counting for volume-based bil
 ```bash
 DATABASE_URL=postgres:///medledger_dev npm run api:schema
 ADMIN_KEY=secret DATABASE_URL=postgres:///medledger_dev npm run api   # :4000
-npm run test:sdk                                                      # Audit Kit + service tests
+npm run test:sdk                                                      # Audit Kit + service + verifier tests
 ```
 
 ## Layout
@@ -174,7 +174,8 @@ tests/exploits/         exploit probes mapped to OWASP Top 10
 scripts/seed-portal.ts  synthetic demo data
 scripts/pentest.ts      runs the probes against both builds
 docs/audit-report.md    findings and remediation
-sdk/                    the productised Audit Kit (SDK + hosted API + landing page)
+sdk/                    the productised Audit Kit (SDK + hosted API + landing page + trustless verifier)
+SECURITY.md             security model mapped to a defence-in-layers checklist
 ```
 
 ## Design notes and known limits
