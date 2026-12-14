@@ -82,6 +82,28 @@ Each export is logged per patient with its purpose and a SHA-256 digest of the e
 
 Thresholds live in `src/dlp/policy.ts`.
 
+## Security hardening
+
+Beyond the five phases, the system has a defence-in-depth hardening layer (synthetic data only; see
+the honest "commercial readiness" note below):
+
+- **Two-factor auth (TOTP)** for staff — `src/portal/totp.ts`, enforced at login when enrolled.
+- **Session lifecycle** — idle timeout on top of absolute expiry; **per-IP login throttle** plus the
+  per-account lockout; optional password **pepper** (`PASSWORD_PEPPER`).
+- **Field-level encryption** (AES-256-GCM, AAD-bound) for PHI, enabling **crypto-shredding** for erasure.
+- **External checkpoint anchoring** (`sdk/src/anchor.ts`) so deleting checkpoints from the DB is
+  detectable; **signer abstraction** (`sdk/src/signer.ts`) toward KMS/HSM.
+- **Unsupervised access-anomaly detection** (`src/dlp/anomaly.ts`) — learns each user's normal pattern
+  and flags deviations (bulk access, odd hours, new patients) as explainable `dlp.anomaly` events.
+- **Supply-chain security** — CodeQL, Dependabot, `npm audit`, SBOM, and gitleaks in CI.
+- **Governance** — [SECURITY.md](SECURITY.md) (defence-in-layers + disclosure policy),
+  [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) (STRIDE), [docs/DATA-RETENTION.md](docs/DATA-RETENTION.md).
+
+> **Commercial-readiness note.** This is a portfolio prototype on synthetic data. Shipping a product that
+> handles real patient data requires, beyond this code, a HIPAA/DPDP compliance program, signed BAAs/DPAs,
+> a third-party penetration test, SOC 2 / ISO 27001, and hardened production infrastructure. Code hardening
+> is necessary but not sufficient. Synthetic data only until all of that is in place.
+
 ## Security audit (phase 4)
 
 The repo includes a deliberately vulnerable training build of the portal (`src/vuln/`, the MedLedger
@@ -116,8 +138,10 @@ Requires Node 23.6+ (runs TypeScript directly, no build step) and Postgres 14+.
 
 ```bash
 npm install
-npm test                                   # 28 ledger + scanner tests, no database needed
-npm run test:db                            # 70 portal + DLP + exploit tests against a throwaway medledger_test database
+npm test                                   # ledger, scanner, field-crypto, TOTP, anomaly (no database)
+npm run test:db                            # portal, DLP, exploit, auth-hardening, anomaly (needs Postgres)
+npm run test:sdk                           # Audit Kit, service, verifier, anchoring (needs Postgres)
+# 150 tests across the three suites.
 
 createdb medledger_dev
 export DATABASE_URL=postgres:///medledger_dev
