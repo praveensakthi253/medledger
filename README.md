@@ -209,3 +209,7 @@ sdk/                    the productised Audit Kit (SDK + hosted API + landing pa
 - [x] **Phase 5: productize.** Ledger extracted as a multi-tenant SDK + hosted verify/ingest API (sdk/) with
       API-key auth, per-tenant signed chains, rate limiting and usage billing; landing page in sdk/site.
       Remaining go-to-market: external checkpoint anchoring, an auditor portal, and 2–3 pilot users.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
