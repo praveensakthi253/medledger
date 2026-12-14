@@ -1,13 +1,28 @@
-import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 
 const N = 16384;
 const R = 8;
 const P = 1;
 const KEYLEN = 32;
 
+/**
+ * Optional server-side "pepper": a secret (PASSWORD_PEPPER env) HMAC-applied to
+ * the password before hashing. Unlike the per-user salt, it is NOT stored with
+ * the hash, so a leaked password-hash table alone can't be brute-forced without
+ * also stealing the pepper from the app's config/secret store. When unset,
+ * hashing is unchanged (backward compatible).
+ *
+ * Note: scrypt here is OWASP-acceptable; Argon2id is the preferred upgrade but
+ * needs a native dependency, so it's left as a documented option.
+ */
+function pepper(password: string): string {
+  const secret = process.env.PASSWORD_PEPPER;
+  return secret ? createHmac("sha256", secret).update(password).digest("base64") : password;
+}
+
 function scryptAsync(password: string, salt: Buffer, n: number, r: number, p: number): Promise<Buffer> {
   return new Promise((resolve, reject) =>
-    scrypt(password, salt, KEYLEN, { N: n, r, p, maxmem: 64 * 1024 * 1024 }, (err, key) => (err ? reject(err) : resolve(key))),
+    scrypt(pepper(password), salt, KEYLEN, { N: n, r, p, maxmem: 64 * 1024 * 1024 }, (err, key) => (err ? reject(err) : resolve(key))),
   );
 }
 

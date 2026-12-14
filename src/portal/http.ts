@@ -19,6 +19,8 @@ export interface Ctx {
   req: IncomingMessage;
   method: string;
   path: string;
+  /** Best-effort client IP, for per-IP throttling. */
+  ip: string;
   params: Record<string, string>;
   query: URLSearchParams;
   body: unknown;

@@ -5,6 +5,7 @@ import { randomUUID, type KeyObject } from "node:crypto";
 import type { Dlp } from "../dlp/engine.ts";
 import { redact } from "../dlp/scanner.ts";
 import { dummyPasswordHash, newSessionToken, sha256Hex, verifyPassword } from "./auth.ts";
+import { generateTotpSecret, otpauthUri, verifyTotp } from "./totp.ts";
 import { asUser, pgErrorCode } from "./db.ts";
 import { HttpError, Router, obj, str, uuidParam, type Ctx, type SessionUser } from "./http.ts";
 
@@ -13,6 +14,10 @@ export interface PortalDeps {
   ledger: Ledger;
   cookieSecure: boolean;
   sessionTtlSeconds: number;
+  /** Idle timeout for sessions in seconds (default 1800). */
+  sessionIdleSeconds?: number;
+  /** Per-IP failed-login throttle (default 30 / 15 min). */
+  loginIpLimit?: { maxFailures: number; windowMinutes: number };
   /** Public keys trusted for checkpoint verification in the audit view. */
   trustedKeys: KeyObject[];
   dlp: Dlp;
@@ -65,8 +70,28 @@ export function buildRouter(deps: PortalDeps): Router {
   const r = new Router();
   const actor = (u: SessionUser) => `user:${u.id}`;
 
+  // In-memory per-IP failed-login throttle (complements the per-account lockout in
+  // the ledger; catches credential-stuffing that spreads across many accounts).
+  const ipLimit = deps.loginIpLimit ?? { maxFailures: 30, windowMinutes: 15 };
+  const ipFailures = new Map<string, { count: number; resetAt: number }>();
+  const ipThrottle = (ip: string) => {
+    const b = ipFailures.get(ip);
+    if (b && Date.now() < b.resetAt && b.count >= ipLimit.maxFailures) {
+      throw new HttpError(429, "too many failed sign-ins from your network; try again later");
+    }
+  };
+  const noteIpFailure = (ip: string) => {
+    const now = Date.now();
+    const b = ipFailures.get(ip);
+    if (!b || now >= b.resetAt) ipFailures.set(ip, { count: 1, resetAt: now + ipLimit.windowMinutes * 60_000 });
+    else b.count++;
+  };
+  // Pending TOTP enrolments: secret is held until the user confirms a code.
+  const pendingTotp = new Map<string, { secret: string; exp: number }>();
+
   // ── Auth ──────────────────────────────────────────────────────────────────
   r.on("POST", "/api/login", async (ctx) => {
+    ipThrottle(ctx.ip);
     const b = obj(ctx.body);
     const email = str(b, "email", { max: 254 }).toLowerCase();
     const password = typeof b.password === "string" && b.password.length <= 256 ? b.password : "";
@@ -75,13 +100,27 @@ export function buildRouter(deps: PortalDeps): Router {
     await deps.dlp.checkLogin(loginSubject);
 
     const row = await asUser(pool, null, async (c) => {
-      const { rows } = await c.query<{ user_id: string; password_hash: string }>("SELECT * FROM auth_lookup($1)", [email]);
+      const { rows } = await c.query<{ user_id: string; password_hash: string; totp_secret: string | null }>(
+        "SELECT * FROM auth_lookup($1)",
+        [email],
+      );
       return rows[0];
     });
     const ok = await verifyPassword(password, row?.password_hash ?? (await dummyPasswordHash()));
     if (!row || !ok) {
+      noteIpFailure(ctx.ip);
       await ledger.append({ kind: "auth.login_failed", actor: "anonymous", subject: loginSubject, payload: {} });
       throw new HttpError(401, "invalid email or password");
+    }
+
+    // Second factor, when the account has enrolled one.
+    if (row.totp_secret) {
+      const code = typeof b.totpCode === "string" ? b.totpCode : "";
+      if (!verifyTotp(row.totp_secret, code)) {
+        noteIpFailure(ctx.ip);
+        await ledger.append({ kind: "auth.login_failed", actor: `user:${row.user_id}`, subject: loginSubject, payload: { reason: "totp" } });
+        throw new HttpError(401, code ? "invalid two-factor code" : "two-factor code required", );
+      }
     }
 
     const token = newSessionToken();
@@ -103,6 +142,41 @@ export function buildRouter(deps: PortalDeps): Router {
   });
 
   r.on("GET", "/api/me", async (ctx) => requireUser(ctx));
+
+  // ── Two-factor enrolment (TOTP) ─────────────────────────────────────────────
+  // Begin: issue a secret + otpauth URI. Not active until confirmed with a code.
+  r.on("POST", "/api/2fa/setup", async (ctx) => {
+    const u = requireUser(ctx);
+    const secret = generateTotpSecret();
+    pendingTotp.set(u.id, { secret, exp: Date.now() + 10 * 60_000 });
+    return { secret, otpauthUri: otpauthUri(secret, u.displayName) };
+  });
+
+  // Confirm: verify a code against the pending secret, then store it (2FA now required at login).
+  r.on("POST", "/api/2fa/enable", async (ctx) => {
+    const u = requireUser(ctx);
+    const code = str(obj(ctx.body), "code", { max: 6 });
+    const pending = pendingTotp.get(u.id);
+    if (!pending || pending.exp < Date.now()) throw new HttpError(409, "start enrolment again (no pending secret)");
+    if (!verifyTotp(pending.secret, code)) throw new HttpError(400, "code did not match; check your authenticator");
+    await asUser(pool, u.id, (c) => c.query("SELECT set_totp_secret($1)", [pending.secret]));
+    pendingTotp.delete(u.id);
+    await ledger.append({ kind: "auth.login", actor: actor(u), subject: `user:${u.id}`, payload: { event: "2fa_enabled" } });
+    return { enabled: true };
+  });
+
+  // Disable: requires a current valid code.
+  r.on("POST", "/api/2fa/disable", async (ctx) => {
+    const u = requireUser(ctx);
+    const code = str(obj(ctx.body), "code", { max: 6 });
+    const secret = await asUser(pool, u.id, async (c) =>
+      (await c.query<{ s: string | null }>("SELECT get_totp_secret() AS s")).rows[0]?.s,
+    );
+    if (!secret) throw new HttpError(409, "two-factor is not enabled");
+    if (!verifyTotp(secret, code)) throw new HttpError(400, "invalid code");
+    await asUser(pool, u.id, (c) => c.query("SELECT set_totp_secret(NULL)"));
+    return { enabled: false };
+  });
 
   // ── Patients ──────────────────────────────────────────────────────────────
   r.on("GET", "/api/patients", async (ctx) => {

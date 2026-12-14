@@ -16,7 +16,7 @@
     "demo:seed": "node scripts/demo-seed.ts",
     "db:seed": "node scripts/seed-portal.ts",
     "portal": "node src/portal/main.ts",
-    "test:db": "createdb medledger_test 2>/dev/null; TEST_DATABASE_URL=${TEST_DATABASE_URL:-postgres:///medledger_test} node --test --test-concurrency=1 tests/portal.test.ts tests/dlp.test.ts tests/exploits.test.ts",
+    "test:db": "createdb medledger_test 2>/dev/null; TEST_DATABASE_URL=${TEST_DATABASE_URL:-postgres:///medledger_test} node --test --test-concurrency=1 tests/portal.test.ts tests/dlp.test.ts tests/exploits.test.ts tests/auth-hardening.test.ts",
     "portal:v0": "ALLOW_VULNERABLE=1 node src/vuln/main-v0.ts",
     "pentest": "node scripts/pentest.ts",
     "api": "node sdk/src/main.ts",

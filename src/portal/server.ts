@@ -31,8 +31,17 @@ function securityHeaders(res: ServerResponse, hsts: boolean): void {
 
 async function resolveSession(deps: PortalDeps, token: string | undefined): Promise<SessionUser | null> {
   if (!token || token.length > 100) return null;
-  const row = await asUser(deps.pool, null, async (c) => (await c.query("SELECT * FROM session_resolve($1)", [sha256Hex(token)])).rows[0]);
+  const idle = deps.sessionIdleSeconds ?? 1800;
+  const row = await asUser(deps.pool, null, async (c) =>
+    (await c.query("SELECT * FROM session_resolve($1, $2)", [sha256Hex(token), idle])).rows[0],
+  );
   return row ? { id: row.user_id, role: row.role, displayName: row.display_name, patientId: row.patient_id } : null;
+}
+
+function clientIp(req: IncomingMessage): string {
+  const xff = req.headers["x-forwarded-for"];
+  if (typeof xff === "string" && xff.length) return xff.split(",")[0].trim();
+  return req.socket.remoteAddress ?? "";
 }
 
 export function createPortalServer(deps: PortalDeps): Server {
@@ -70,6 +79,7 @@ export function createPortalServer(deps: PortalDeps): Server {
         req,
         method,
         path: url.pathname,
+        ip: clientIp(req),
         params: match.params,
         query: url.searchParams,
         body: changesState && method !== "DELETE" ? await readJsonBody(req) : undefined,

@@ -29,9 +29,11 @@ CREATE TABLE IF NOT EXISTS users (
   role           TEXT NOT NULL CHECK (role IN ('doctor', 'nurse', 'billing', 'patient', 'admin')),
   patient_id     UUID REFERENCES patients(id),
   password_hash  TEXT NOT NULL,
+  totp_secret    TEXT,          -- base32 TOTP secret; NULL = 2FA not enrolled. Read only via functions.
   disabled       BOOLEAN NOT NULL DEFAULT false,
   CHECK ((role = 'patient') = (patient_id IS NOT NULL))
 );
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret TEXT;
 
 CREATE TABLE IF NOT EXISTS care_assignments (
   user_id     UUID NOT NULL REFERENCES users(id),
@@ -76,11 +78,13 @@ CREATE INDEX IF NOT EXISTS break_glass_lookup_idx ON break_glass_grants (user_id
 
 -- Only a SHA-256 of the session token is stored, so a leaked table can't be replayed.
 CREATE TABLE IF NOT EXISTS sessions (
-  token_hash  TEXT PRIMARY KEY,
-  user_id     UUID NOT NULL REFERENCES users(id),
-  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-  expires_at  TIMESTAMPTZ NOT NULL
+  token_hash   TEXT PRIMARY KEY,
+  user_id      UUID NOT NULL REFERENCES users(id),
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),  -- for idle timeout
+  expires_at   TIMESTAMPTZ NOT NULL                 -- absolute timeout
 );
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now();
 
 -- ── Roles ────────────────────────────────────────────────────────────────────
 DO $$
@@ -191,9 +195,23 @@ GRANT INSERT, DELETE ON care_assignments TO medledger_portal;
 
 -- ── Narrow entry points for things the portal role can't do directly ───────
 CREATE OR REPLACE FUNCTION auth_lookup(p_email TEXT)
-RETURNS TABLE (user_id UUID, password_hash TEXT)
+RETURNS TABLE (user_id UUID, password_hash TEXT, totp_secret TEXT)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
-  SELECT id, password_hash FROM users WHERE email = lower(p_email) AND NOT disabled
+  SELECT id, password_hash, totp_secret FROM users WHERE email = lower(p_email) AND NOT disabled
+$$;
+
+-- Enrol or clear the current user's TOTP secret (self only).
+CREATE OR REPLACE FUNCTION set_totp_secret(p_secret TEXT)
+RETURNS VOID
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  UPDATE users SET totp_secret = p_secret WHERE id = app_user_id()
+$$;
+
+-- Read the current user's own TOTP secret (self only), e.g. to verify a disable request.
+CREATE OR REPLACE FUNCTION get_totp_secret()
+RETURNS TEXT
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT totp_secret FROM users WHERE id = app_user_id()
 $$;
 
 CREATE OR REPLACE FUNCTION session_create(p_token_hash TEXT, p_user UUID, p_ttl_seconds INT)
@@ -203,12 +221,20 @@ LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $$
   VALUES (p_token_hash, p_user, now() + make_interval(secs => least(p_ttl_seconds, 43200)))
 $$;
 
-CREATE OR REPLACE FUNCTION session_resolve(p_token_hash TEXT)
+-- Resolves a session if it is within both its absolute expiry and the idle window,
+-- and bumps last_seen_at. Idle sessions resolve to no row (treated as signed out).
+CREATE OR REPLACE FUNCTION session_resolve(p_token_hash TEXT, p_idle_seconds INT DEFAULT 1800)
 RETURNS TABLE (user_id UUID, role TEXT, display_name TEXT, patient_id UUID)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
-  SELECT u.id, u.role, u.display_name, u.patient_id
-  FROM sessions s JOIN users u ON u.id = s.user_id
-  WHERE s.token_hash = p_token_hash AND s.expires_at > now() AND NOT u.disabled
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  WITH live AS (
+    UPDATE sessions s SET last_seen_at = now()
+    FROM users u
+    WHERE s.token_hash = p_token_hash AND u.id = s.user_id AND NOT u.disabled
+      AND s.expires_at > now()
+      AND s.last_seen_at > now() - make_interval(secs => p_idle_seconds)
+    RETURNING u.id, u.role, u.display_name, u.patient_id
+  )
+  SELECT * FROM live
 $$;
 
 CREATE OR REPLACE FUNCTION session_delete(p_token_hash TEXT)
@@ -254,7 +280,7 @@ BEGIN
 END
 $$;
 
-REVOKE EXECUTE ON FUNCTION auth_lookup(TEXT), session_create(TEXT, UUID, INT), session_resolve(TEXT),
-  session_delete(TEXT), break_glass_open(TEXT, TEXT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION auth_lookup(TEXT), session_create(TEXT, UUID, INT), session_resolve(TEXT),
-  session_delete(TEXT), break_glass_open(TEXT, TEXT) TO medledger_portal;
+REVOKE EXECUTE ON FUNCTION auth_lookup(TEXT), set_totp_secret(TEXT), get_totp_secret(), session_create(TEXT, UUID, INT),
+  session_resolve(TEXT, INT), session_delete(TEXT), break_glass_open(TEXT, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION auth_lookup(TEXT), set_totp_secret(TEXT), get_totp_secret(), session_create(TEXT, UUID, INT),
+  session_resolve(TEXT, INT), session_delete(TEXT), break_glass_open(TEXT, TEXT) TO medledger_portal;
