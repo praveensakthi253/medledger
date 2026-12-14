@@ -53,3 +53,34 @@ jobs:
         run: npm run test:sdk
         env:
           TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/medledger_test
+
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      # Fail the build on known high/critical vulnerabilities in dependencies.
+      - name: Dependency audit
+        run: npm audit --audit-level=high
+
+      # Generate a CycloneDX software bill of materials and keep it as an artifact.
+      - name: SBOM
+        run: npm sbom --sbom-format cyclonedx > sbom.cyclonedx.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: sbom.cyclonedx.json
+
+      # Secret scan the working tree (license-free, pinned binary).
+      - name: Secret scan (gitleaks)
+        run: |
+          VERSION=8.21.2
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz" | tar -xz gitleaks
+          ./gitleaks detect --no-git --redact --exit-code 1 --config .gitleaks.toml

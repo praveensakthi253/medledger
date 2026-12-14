@@ -1,0 +1,19 @@
+# gitleaks configuration for MedLedger.
+# Extends the default ruleset and allowlists known SYNTHETIC values used only in
+# demo/seed/test code. Nothing here is a real secret; real secrets never belong
+# in the repo (signing keys live in keys/, git-ignored; API keys are hashed).
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Synthetic demo and test values (not real secrets)"
+regexes = [
+  '''medledger-demo-2026''',   # shared demo-account password (scripts/seed-portal.ts, README)
+  '''admin-secret-key''',      # admin key used only in SDK tests
+  '''mlk_nope''',              # obviously-invalid API key in a negative test
+]
+paths = [
+  '''package-lock\.json''',
+  '''sbom\.cyclonedx\.json''',
+  '''.*\.test\.ts''',          # test fixtures use throwaway generated keys
+]

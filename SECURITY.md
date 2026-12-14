@@ -79,6 +79,18 @@ apply; those are marked N/A rather than stretched to fit.
 - DLP counters are not perfectly atomic under high concurrency; redaction is pattern-based.
 - No TLS in the demo; `COOKIE_SECURE=1` and HSTS switch on behind a TLS terminator.
 
-## Reporting
+## Vulnerability disclosure
 
-This is a portfolio project built with synthetic data only. For questions, open an issue on the repo.
+This is a portfolio project built with synthetic data only, but security reports are welcome.
+
+- **Report privately**: open a GitHub security advisory ("Report a vulnerability") on the repository, or
+  open a minimal issue asking for a private channel — do not post exploit details in a public issue.
+- **Please include**: affected component/file, reproduction steps, and impact.
+- **Scope**: this repository's code. Out of scope: anything requiring a Postgres superuser (that is an
+  assumed-trusted role, see docs/THREAT_MODEL.md), findings only reachable with the deliberately
+  vulnerable `src/vuln/` build, and denial-of-service by brute volume.
+- **Expectations**: no bounty (portfolio project); good-faith research is appreciated and credited.
+- **Safe harbour**: testing only against your own local, synthetic deployment — never against real data
+  or third-party systems.
+
+See also `docs/THREAT_MODEL.md` (STRIDE) and `docs/audit-report.md` (the internal OWASP audit).
