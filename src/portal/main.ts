@@ -6,6 +6,7 @@ import { loadPrivateKey, loadPublicKey } from "../crypto.ts";
 import { Ledger } from "../ledger.ts";
 import { PgStore } from "../pg-store.ts";
 import { Dlp } from "../dlp/engine.ts";
+import { BehaviorModel } from "../dlp/anomaly.ts";
 import { createPortalServer } from "./server.ts";
 
 const url = process.env.DATABASE_URL;
@@ -33,6 +34,11 @@ if (hasKeys) {
   console.warn("No keys/ found: ledger checkpoints are off. Run `npm run keygen`.");
 }
 
+// Access-anomaly model: trained from the ledger at startup, then hourly.
+const model = new BehaviorModel();
+model.loadFromLedger(ledgerPool).catch((e) => console.error("anomaly training failed", e));
+setInterval(() => model.loadFromLedger(ledgerPool).catch((e) => console.error("anomaly retrain failed", e)), 60 * 60_000).unref();
+
 const port = Number(process.env.PORT ?? 3000);
 createPortalServer({
   pool,
@@ -40,5 +46,5 @@ createPortalServer({
   cookieSecure: process.env.COOKIE_SECURE === "1",
   sessionTtlSeconds: 8 * 3600,
   trustedKeys: publicKey ? [publicKey] : [],
-  dlp: new Dlp(ledgerPool, ledger),
+  dlp: new Dlp(ledgerPool, ledger, undefined, undefined, model),
 }).listen(port, () => console.log(`MedLedger portal on http://localhost:${port}`));

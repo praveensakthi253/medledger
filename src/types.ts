@@ -14,7 +14,8 @@ export type EntryKind =
   | "auth.login"
   | "auth.login_failed"
   | "dlp.alert"
-  | "dlp.blocked";
+  | "dlp.blocked"
+  | "dlp.anomaly";
 
 /** What a caller supplies when appending. */
 export interface EntryInput {

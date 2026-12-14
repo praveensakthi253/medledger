@@ -2,6 +2,7 @@ import type pg from "pg";
 import type { Ledger } from "../ledger.ts";
 import { HttpError, type SessionUser } from "../portal/http.ts";
 import { DEFAULT_POLICY, isOffHours, type DlpPolicy } from "./policy.ts";
+import type { BehaviorModel } from "./anomaly.ts";
 
 /**
  * Data-loss prevention rules. The ledger is the event history: "how many
@@ -18,12 +19,21 @@ export class Dlp {
   private readonly pool: pg.Pool;
   private readonly ledger: Ledger;
   private readonly now: () => Date;
+  /** Optional learned anomaly model; when set, reads are also scored for anomalies. */
+  readonly model: BehaviorModel | null;
 
-  constructor(pool: pg.Pool, ledger: Ledger, policy: DlpPolicy = DEFAULT_POLICY, now: () => Date = () => new Date()) {
+  constructor(
+    pool: pg.Pool,
+    ledger: Ledger,
+    policy: DlpPolicy = DEFAULT_POLICY,
+    now: () => Date = () => new Date(),
+    model: BehaviorModel | null = null,
+  ) {
     this.pool = pool;
     this.ledger = ledger;
     this.policy = policy;
     this.now = now;
+    this.model = model;
   }
 
   private since(minutes: number): string {
@@ -75,6 +85,49 @@ export class Dlp {
     if (user.role !== "patient" && isOffHours(this.now(), this.policy.offHours)) {
       await this.alertOnce(actor, "off_hours", this.since(8 * 60), { severity: "low", timeZone: this.policy.offHours.timeZone });
     }
+    if (this.model?.has(actor)) await this.scoreAnomaly(actor, patientId);
+  }
+
+  /** Learned anomaly scoring: compares this access against the user's baseline. */
+  private async scoreAnomaly(actor: string, patientId: string): Promise<void> {
+    const model = this.model!;
+    const window = model.cfg.windowMinutes;
+    const since = this.since(window);
+    const subject = `patient:${patientId}`;
+    // The current read isn't logged yet, so add it to the window counts.
+    const { rows } = await this.pool.query<{ reads: string; distinct: string; seen_window: boolean | null }>(
+      `SELECT count(*) AS reads, count(DISTINCT subject) AS distinct, bool_or(subject = $3) AS seen_window
+       FROM ledger_entries
+       WHERE actor = $1 AND kind = 'record.read' AND subject LIKE 'patient:%' AND ts >= $2`,
+      [actor, since, subject],
+    );
+    const everSeen = await this.count(
+      "SELECT count(*) AS n FROM ledger_entries WHERE actor = $1 AND kind = 'record.read' AND subject = $2",
+      [actor, subject],
+    );
+    const hour = Number(
+      new Intl.DateTimeFormat("en-GB", { timeZone: model.cfg.timeZone, hour: "2-digit", hourCycle: "h23" }).format(this.now()),
+    );
+    const result = model.score(actor, {
+      hour,
+      recentReads: Number(rows[0].reads) + 1,
+      recentDistinctPatients: Number(rows[0].distinct) + (rows[0].seen_window ? 0 : 1),
+      isNewPatient: everSeen === 0,
+    });
+    if (!result?.flagged) return;
+
+    // Dedupe: at most one anomaly per actor per window.
+    const already = await this.count(
+      "SELECT count(*) AS n FROM ledger_entries WHERE actor = $1 AND kind = 'dlp.anomaly' AND ts >= $2",
+      [actor, since],
+    );
+    if (already) return;
+    await this.ledger.append({
+      kind: "dlp.anomaly",
+      actor,
+      subject,
+      payload: { rule: "behavioral_anomaly", severity: result.score >= 0.85 ? "high" : "medium", score: result.score, reasons: result.reasons },
+    });
   }
 
   /** Call before opening a break-glass grant. */
@@ -138,7 +191,7 @@ export class Dlp {
   async recentEvents(limit: number) {
     const { rows } = await this.pool.query(
       `SELECT seq::int, ts, kind, actor, subject, payload FROM ledger_entries
-       WHERE kind IN ('dlp.alert', 'dlp.blocked') ORDER BY seq DESC LIMIT $1`,
+       WHERE kind IN ('dlp.alert', 'dlp.blocked', 'dlp.anomaly') ORDER BY seq DESC LIMIT $1`,
       [limit],
     );
     return rows as { seq: number; ts: string; kind: string; actor: string; subject: string; payload: Record<string, unknown> }[];
