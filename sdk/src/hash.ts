@@ -25,7 +25,8 @@ export function eventHash(e: Omit<AuditEvent, "hash">): string {
   );
 }
 
-function checkpointMessage(cp: Omit<Checkpoint, "signature">): Buffer {
+/** The exact bytes a checkpoint signature covers. Exposed so a signer (KMS/HSM) can sign them. */
+export function checkpointMessage(cp: Omit<Checkpoint, "signature">): Buffer {
   return Buffer.from(canonicalize({ stream: cp.stream, seq: cp.seq, hash: cp.hash, ts: cp.ts, keyId: cp.keyId }), "utf8");
 }
 

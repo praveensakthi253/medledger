@@ -1,5 +1,7 @@
 import type { KeyObject } from "node:crypto";
-import { eventHash, keyIdOf, signCheckpoint } from "./hash.ts";
+import { checkpointMessage, eventHash } from "./hash.ts";
+import { LocalKeySigner, type CheckpointSigner } from "./signer.ts";
+import type { CheckpointSink } from "./anchor.ts";
 import { PgAuditStore } from "./store.ts";
 import { verifyStream } from "./verify.ts";
 import { GENESIS_HASH, type AuditEvent, type Checkpoint, type EventInput, type VerifyReport } from "./types.ts";
@@ -8,6 +10,10 @@ export interface AuditKitOptions {
   /** Ed25519 private key that signs checkpoints. Keep it out of the database (KMS/HSM/env). */
   signingKey?: KeyObject;
   signingPublicKey?: KeyObject;
+  /** A custom signer (e.g. KMS/HSM-backed). Takes precedence over signingKey. */
+  signer?: CheckpointSigner;
+  /** Mirror each signed checkpoint off-box (external anchoring), so checkpoint deletion is detectable. */
+  checkpointSink?: CheckpointSink;
   /** Public keys accepted when verifying (defaults to [signingPublicKey]). Supports key rotation. */
   trustedKeys?: KeyObject[];
   now?: () => Date;
@@ -29,11 +35,13 @@ export class AuditKit {
   readonly store: PgAuditStore;
   private readonly opts: AuditKitOptions;
   private readonly now: () => Date;
+  private readonly signer: CheckpointSigner | null;
 
   constructor(pool: ConstructorParameters<typeof PgAuditStore>[0], opts: AuditKitOptions = {}) {
     this.store = new PgAuditStore(pool);
     this.opts = opts;
     this.now = opts.now ?? (() => new Date());
+    this.signer = opts.signer ?? (opts.signingKey && opts.signingPublicKey ? new LocalKeySigner(opts.signingKey, opts.signingPublicKey) : null);
   }
 
   private assertStream(stream: string): void {
@@ -69,18 +77,17 @@ export class AuditKit {
     });
   }
 
-  /** Signs the current head of a stream. Run on a schedule and copy checkpoints off-box. */
+  /** Signs the current head of a stream, stores the checkpoint, and mirrors it to the anchor sink if set. */
   async checkpoint(stream: string): Promise<Checkpoint | null> {
     this.assertStream(stream);
-    const { signingKey, signingPublicKey } = this.opts;
-    if (!signingKey || !signingPublicKey) throw new Error("checkpoint() needs signingKey and signingPublicKey");
+    if (!this.signer) throw new Error("checkpoint() needs a signer or signingKey + signingPublicKey");
     const head = await this.store.head(stream);
     if (!head) return null;
-    const cp = signCheckpoint(
-      { stream, seq: head.seq, hash: head.hash, ts: this.now().toISOString(), keyId: keyIdOf(signingPublicKey) },
-      signingKey,
-    );
+    const base = { stream, seq: head.seq, hash: head.hash, ts: this.now().toISOString(), keyId: this.signer.keyId() };
+    const cp: Checkpoint = { ...base, signature: await this.signer.sign(checkpointMessage(base)) };
     await this.store.insertCheckpoint(cp);
+    // Anchor AFTER the DB write: the external copy is the fallback if the DB copy is later deleted.
+    if (this.opts.checkpointSink) await this.opts.checkpointSink.write(cp);
     return cp;
   }
 
