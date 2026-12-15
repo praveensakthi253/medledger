@@ -43,7 +43,7 @@
 <body>
 <header><div class="wrap"><nav>
   <span class="logo">MedLedger</span>
-  <a href="/">Home</a>
+  <a href="index.html">Home</a>
   <span class="sp"></span>
   <span class="offline">Runs offline · no data leaves your browser</span>
 </nav></div></header>
@@ -63,7 +63,7 @@
   <div class="card">
     <label for="file">1 · Evidence bundle</label>
     <input id="file" type="file" accept="application/json,.json">
-    <p id="file-note" class="muted">No bundle loaded.</p>
+    <p id="file-note" class="muted">No bundle loaded. <button id="sample" type="button" style="padding:2px 10px;margin-left:6px;font-size:13px">Load a sample</button></p>
 
     <label for="pub" style="margin-top:18px">2 · Operator's public key (PEM)</label>
     <textarea id="pub" placeholder="-----BEGIN PUBLIC KEY-----&#10;…&#10;-----END PUBLIC KEY-----"></textarea>
@@ -76,6 +76,6 @@
 </main>
 
 <footer><div class="wrap">Portfolio project · synthetic data only · verification logic matches the open-source Audit Kit.</div></footer>
-<script src="/verify.js" defer></script>
+<script src="verify.js" defer></script>
 </body>
 </html>

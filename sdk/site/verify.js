@@ -113,19 +113,31 @@ function el(tag, attrs, ...kids) {
   return n;
 }
 
+function acceptBundle(parsed) {
+  bundle = parsed;
+  if (bundle.format !== EVIDENCE_FORMAT) throw new Error("not a MedLedger evidence bundle");
+  $("file-note").textContent = `Loaded: stream "${bundle.stream}", ${bundle.events.length} events, ${bundle.checkpoints.length} checkpoints.`;
+  if (!$("pub").value.trim() && bundle.publicKeyPem) $("pub").value = bundle.publicKeyPem;
+  $("verify").disabled = false;
+}
+
 $("file").addEventListener("change", async (e) => {
   const f = e.target.files[0];
   if (!f) return;
   try {
-    bundle = JSON.parse(await f.text());
-    if (bundle.format !== EVIDENCE_FORMAT) throw new Error("not a MedLedger evidence bundle");
-    $("file-note").textContent = `Loaded: stream "${bundle.stream}", ${bundle.events.length} events, ${bundle.checkpoints.length} checkpoints.`;
-    if (!$("pub").value.trim() && bundle.publicKeyPem) $("pub").value = bundle.publicKeyPem;
-    $("verify").disabled = false;
+    acceptBundle(JSON.parse(await f.text()));
   } catch (err) {
     bundle = null;
     $("file-note").textContent = "Could not read bundle: " + err.message;
     $("verify").disabled = true;
+  }
+});
+
+$("sample").addEventListener("click", async () => {
+  try {
+    acceptBundle(await fetch("sample-evidence.json").then((r) => r.json()));
+  } catch (err) {
+    $("file-note").textContent = "Could not load the sample: " + err.message;
   }
 });
 

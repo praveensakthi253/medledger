@@ -1,0 +1,107 @@
+{
+  "format": "medledger-evidence/1",
+  "stream": "demo-clinic-sample",
+  "exportedAt": "2026-12-15T21:17:39.294Z",
+  "keyId": "ce70215446c01e5c",
+  "publicKeyPem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA1rDHR/5Yky6J9fY12iBsHpnFnbFPODFp2zzOSwkLfDY=\n-----END PUBLIC KEY-----\n",
+  "events": [
+    {
+      "stream": "demo-clinic-sample",
+      "seq": 1,
+      "ts": "2026-12-15T21:17:39.061Z",
+      "kind": "record.read",
+      "actor": "user:1",
+      "subject": "patient:101",
+      "payload": {},
+      "prevHash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "hash": "9aebc28e3b57da877e76ed2088e065dc5aaa34d240e2c053cd6a741328c2d8a3"
+    },
+    {
+      "stream": "demo-clinic-sample",
+      "seq": 2,
+      "ts": "2026-12-15T21:17:39.066Z",
+      "kind": "record.read",
+      "actor": "user:2",
+      "subject": "patient:102",
+      "payload": {},
+      "prevHash": "9aebc28e3b57da877e76ed2088e065dc5aaa34d240e2c053cd6a741328c2d8a3",
+      "hash": "f1dada0130cd4d6107a5fcb514d9f7723f1be40e505f4d48e5d0130783c165d5"
+    },
+    {
+      "stream": "demo-clinic-sample",
+      "seq": 3,
+      "ts": "2026-12-15T21:17:39.068Z",
+      "kind": "record.read",
+      "actor": "user:0",
+      "subject": "patient:103",
+      "payload": {},
+      "prevHash": "f1dada0130cd4d6107a5fcb514d9f7723f1be40e505f4d48e5d0130783c165d5",
+      "hash": "f5910f2d4ee13c3f79c74a38c6138f19a557858f80134e5d09f5df240efe3a19"
+    },
+    {
+      "stream": "demo-clinic-sample",
+      "seq": 4,
+      "ts": "2026-12-15T21:17:39.070Z",
+      "kind": "record.read",
+      "actor": "user:1",
+      "subject": "patient:104",
+      "payload": {},
+      "prevHash": "f5910f2d4ee13c3f79c74a38c6138f19a557858f80134e5d09f5df240efe3a19",
+      "hash": "14f79a2bb27ba698df2739a92e36d3f6b8fb828302f20d271cd5fb231285d50b"
+    },
+    {
+      "stream": "demo-clinic-sample",
+      "seq": 5,
+      "ts": "2026-12-15T21:17:39.071Z",
+      "kind": "record.read",
+      "actor": "user:2",
+      "subject": "patient:105",
+      "payload": {},
+      "prevHash": "14f79a2bb27ba698df2739a92e36d3f6b8fb828302f20d271cd5fb231285d50b",
+      "hash": "0abb45e33a3fb5eb502f436551bf857c4a760a72bf08ccc025a11eb06504de3e"
+    },
+    {
+      "stream": "demo-clinic-sample",
+      "seq": 6,
+      "ts": "2026-12-15T21:17:39.073Z",
+      "kind": "record.read",
+      "actor": "user:0",
+      "subject": "patient:106",
+      "payload": {},
+      "prevHash": "0abb45e33a3fb5eb502f436551bf857c4a760a72bf08ccc025a11eb06504de3e",
+      "hash": "10838678d48576fcd46ee059ab59c93216fd559cfa609a83a5c8323c0d7336cf"
+    },
+    {
+      "stream": "demo-clinic-sample",
+      "seq": 7,
+      "ts": "2026-12-15T21:17:39.074Z",
+      "kind": "record.read",
+      "actor": "user:1",
+      "subject": "patient:107",
+      "payload": {},
+      "prevHash": "10838678d48576fcd46ee059ab59c93216fd559cfa609a83a5c8323c0d7336cf",
+      "hash": "2d2137de949ecb10264ae64b1e35a52d3698efa5c6ba95d51713c1830058ab10"
+    },
+    {
+      "stream": "demo-clinic-sample",
+      "seq": 8,
+      "ts": "2026-12-15T21:17:39.076Z",
+      "kind": "record.read",
+      "actor": "user:2",
+      "subject": "patient:108",
+      "payload": {},
+      "prevHash": "2d2137de949ecb10264ae64b1e35a52d3698efa5c6ba95d51713c1830058ab10",
+      "hash": "abf1eccc87d4b383e4de2e9df2bb932716417aad57aa7c3e644e713d1f390608"
+    }
+  ],
+  "checkpoints": [
+    {
+      "stream": "demo-clinic-sample",
+      "seq": 8,
+      "hash": "abf1eccc87d4b383e4de2e9df2bb932716417aad57aa7c3e644e713d1f390608",
+      "ts": "2026-12-15T21:17:39.077Z",
+      "keyId": "ce70215446c01e5c",
+      "signature": "Vr+z7yPGEnETAMNTLzhk8EIFRUcR4Qz6nWsACRMlDoH6KQ9I2AdLE/YnfQ18cuHJkj4FLE0bhZK21Z60F+oDBQ=="
+    }
+  ]
+}

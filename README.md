@@ -6,6 +6,18 @@ A patient portal where access is enforced by the database and every read is reco
 tamper-evident audit ledger. Any edit, deletion, reordering or rewrite of the audit history is
 detected and pinpointed to the exact entry.
 
+**Live demo** (landing page + trustless verifier): https://praveensakthi253.github.io/medledger/ ·
+**Case study & resume bullets:** [docs/CASE-STUDY.md](docs/CASE-STUDY.md) ·
+**Architecture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) ·
+**Compliance roadmap:** [docs/COMPLIANCE.md](docs/COMPLIANCE.md)
+
+| Admin: tamper-evident audit + data-loss alerts | Independent verifier (runs in the browser) |
+|---|---|
+| ![Admin audit view](docs/images/portal-admin.jpg) | ![Independent verifier](docs/images/verifier.jpg) |
+
+> Synthetic data only. This is an engineering portfolio project, not a certified medical product —
+> see the commercial-readiness note under [Security hardening](#security-hardening).
+
 > Prototype. Use synthetic data only (e.g. [Synthea](https://github.com/synthetichealth/synthea)). Never load real patient data.
 
 ## How it works
