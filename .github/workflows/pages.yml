@@ -26,7 +26,7 @@ jobs:
       - uses: actions/configure-pages@v5
         with:
           enablement: true # create the Pages site on first run (GitHub Actions source)
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: sdk/site
       - id: deployment
